@@ -123,7 +123,10 @@ def targeted_bpsc_search(query: str, search_scope: str) -> str:
 def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto (Smart Routing)") -> str:
     client = get_ai_client()
     flash_models, pro_models = get_valid_models()
-    models = (pro_models + flash_models + ["gemini-3.8-pro", "gemini-3.8-flash"]) if "Pro" in engine_choice else (flash_models + pro_models + ["gemini-3.8-flash", "gemini-3.8-pro"])
+    if "Pro" in engine_choice:
+        models = pro_models + flash_models + ["gemini-3.8-pro", "gemini-3.8-flash"]
+    else:
+        models = flash_models + pro_models + ["gemini-3.8-flash", "gemini-3.8-pro"]
     seen = set()
     ordered = [x for x in models if not (x in seen or seen.add(x))]
     last_error = "No compatible model found."
@@ -156,7 +159,15 @@ def generate_notes_from_custom_sources(selected_sources: list, target_topic: str
     prompt = f"Generate BPSC CCE Prelims notes on: {target_topic}" if target_topic.strip() else "Generate BPSC CCE Prelims notes from all selected sources."
     return call_gemini(sys_prompt, prompt, engine_choice)
 
-def run_bpsc_agent(user_prompt: str, mode: str, subject_filter: str, uploaded_pages: list = None, use_web: bool = True, search_scope: str = "Combined (Govt Portals + Top BPSC Institutes)", engine_choice: str = "Auto (Smart Routing)") -> str:
+def run_bpsc_agent(
+    user_prompt: str,
+    mode: str,
+    subject_filter: str,
+    uploaded_pages: list = None,
+    use_web: bool = True,
+    search_scope: str = "Combined (Govt Portals + Top BPSC Institutes)",
+    engine_choice: str = "Auto (Smart Routing)"
+) -> str:
     all_pages = index_permanent_library() + (uploaded_pages or [])
     book_ctx = search_relevant_pages(user_prompt, all_pages, top_k=8)
     web_ctx = targeted_bpsc_search(user_prompt, search_scope) if use_web else "Web search off."
@@ -193,6 +204,7 @@ def create_study_alarm_ics(topic: str, subject: str, study_date, study_time, dur
         "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//BPSC Mentor//EN\nBEGIN:VEVENT\n"
         f"SUMMARY:🎯 BPSC Study: {topic} ({subject})\n"
         f"DTSTART:{start_dt.strftime(fmt)}\nDTEND:{end_dt.strftime(fmt)}\n"
+
 
 
 
