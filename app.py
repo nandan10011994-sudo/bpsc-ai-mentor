@@ -7,13 +7,13 @@ from agent_backend import (
     create_study_alarm_ics
 )
 
-st.set_page_config(page_title="BPSC Prelims AI Mentor", page_icon="🎯", layout="wide")
+st.set_page_config(page_title="BPSC CCE Prelims AI Mentor", page_icon="🎯", layout="wide")
 
 if "study_vault" not in st.session_state:
     st.session_state.study_vault = []
 
-st.title("🎯 BPSC Prelims AI Preparation Agent")
-st.caption("All-in-one BPSC mentor: Doubt Solver, Prelims MCQs, Bihar Budget Brief, PYQ Trends, Syllabus Vault & Mobile Alarms.")
+st.title("🎯 BPSC CCE Prelims AI Preparation Agent")
+st.caption("Dedicated BPSC Mentor: Official Bihar Govt Portals, Top BPSC Institutes (Drishti, KGS, Perfection, Eduteria), Syllabus Vault & Mobile Alarms.")
 
 with st.sidebar:
     st.header("1. Choose Study Mode")
@@ -29,27 +29,37 @@ with st.sidebar:
     )
 
     st.divider()
-    st.header("2. AI Power / Speed Mode")
+    st.header("2. Trusted Source Lock")
+    use_web = st.checkbox("Enable Targeted Source Search", value=True)
+    search_scope = st.selectbox(
+        "Restrict Search To:",
+        [
+            "Combined (Govt Portals + Top BPSC Institutes)",
+            "Top BPSC Institutes (Drishti, KGS, Perfection, Eduteria)",
+            "Only Official Govt & BPSC Portals"
+        ],
+        disabled=not use_web
+    )
+
+    st.divider()
+    st.header("3. AI Engine & Syllabus")
     engine_choice = st.selectbox(
-        "Select AI Engine:",
+        "AI Power / Speed:",
         [
             "Auto (Smart Routing)",
             "Pro — Deep Analysis (Hydrogen/Carbon)",
             "Flash — Super Fast (Neon)"
         ]
     )
-
-    st.divider()
-    st.header("3. BPSC Syllabus Filter")
     subject_filter = st.selectbox(
-        "Target Subject (Optional):",
+        "Target Subject Filter:",
         ["Auto-Detect Subject"] + BPSC_SYLLABUS_CATEGORIES
     )
 
     st.divider()
-    st.header("4. Upload Notes / PYQ PDFs")
+    st.header("4. Upload Extra Notes / PDFs")
     uploaded_pdfs = st.file_uploader(
-        "Upload Bihar GK, Economic Survey, or PYQ PDFs",
+        "Upload PDFs (in addition to repo 'bpsc_notes/' folder)",
         type=["pdf"],
         accept_multiple_files=True
     )
@@ -59,14 +69,12 @@ with st.sidebar:
             pdf_text = extract_text_from_pdfs(uploaded_pdfs)
         st.success(f"Loaded {len(uploaded_pdfs)} PDF(s)!")
 
-    use_web = st.checkbox("Include Live Web Search (slower)", value=False)
-
 tab1, tab2, tab3 = st.tabs(["🎯 AI Mentor & Study", "🗂️ Segregated Vault", "⏰ Mobile Study Alarm"])
 
 with tab1:
     user_input = st.text_area(
         "Enter your BPSC topic, question, or paste raw study notes to categorize:",
-        placeholder="Example: 1857 Revolt in Bihar / Bihar Budget schemes / Or paste raw notes to segregate by syllabus...",
+        placeholder="Example: Bihar Budget 2026-27 highlights / Champaran Satyagraha / Bihar Economic Survey per capita income...",
         height=120
     )
 
@@ -75,8 +83,16 @@ with tab1:
             st.warning("Please enter a topic, paste notes, or upload a PDF first.")
         else:
             prompt_to_send = user_input if user_input.strip() else "Categorize and analyze the uploaded PDF material for BPSC Prelims."
-            with st.spinner("Generating BPSC exam-focused response..."):
-                result = run_bpsc_agent(prompt_to_send, mode, subject_filter, pdf_text, use_web, engine_choice)
+            with st.spinner("Fetching from trusted BPSC sources & generating response..."):
+                result = run_bpsc_agent(
+                    prompt_to_send,
+                    mode,
+                    subject_filter,
+                    pdf_text,
+                    use_web,
+                    search_scope,
+                    engine_choice
+                )
                 st.markdown(result)
 
                 st.session_state.study_vault.append({
@@ -127,5 +143,6 @@ with tab3:
         st.caption("Tap this button on your phone and open the downloaded file to set a ringing notification in Google Calendar / Apple Calendar 5 minutes before your study session.")
     else:
         st.info("Enter a topic above to generate your mobile study alarm.")
+
 
 
