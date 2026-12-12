@@ -1,9 +1,20 @@
 import os
+from datetime import datetime, timedelta
 import streamlit as st
 from google import genai
 from google.genai import types
 from duckduckgo_search import DDGS
 from pypdf import PdfReader
+
+BPSC_SYLLABUS_CATEGORIES = [
+    "History of India & Bihar (Ancient, Medieval, Modern)",
+    "Geography of India & Bihar (Rivers, Soils, Minerals, Census)",
+    "Indian Polity & Bihar Administration (Panchayati Raj, Governance)",
+    "Indian Economy & Bihar Budget / Economic Survey",
+    "General Science (Physics, Chemistry, Biology)",
+    "Current Affairs (Bihar State & National)",
+    "General Mental Ability / Maths"
+]
 
 @st.cache_resource
 def get_ai_client():
@@ -34,47 +45,10 @@ def live_bihar_search(query: str) -> str:
     except Exception:
         return "Skipped slow web search."
 
-def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "", use_web: bool = False) -> str:
+def call_gemini(system_prompt: str, user_prompt: str) -> str:
     client = get_ai_client()
-    web_context = live_bihar_search(user_prompt) if use_web else "Web search turned off for instant speed."
-
-    if mode == "MCQ Generator (Prelims Pattern)":
-        task_instruction = (
-            "Generate 5 high-yield BPSC Prelims style MCQs (4 options: A, B, C, D) on this topic. "
-            "Include factual Bihar-specific questions, statement-based conceptual questions, and match-the-following types. "
-            "Remind the user of BPSC's 1/3rd negative marking rule. Provide the Answer Key and crisp explanations at the bottom."
-        )
-    elif mode == "Current Affairs & Bihar Budget Brief":
-        task_instruction = (
-            "Summarize the key Bihar and National developments on this topic. "
-            "Structure into: 1) Key Facts & Figures, 2) Bihar Schemes/Impact, and 3) Static Syllabus Link."
-        )
-    elif mode == "PYQ Trend & High-Yield Analysis":
-        task_instruction = (
-            "Analyze how BPSC asks questions from this topic in Prelims. List the most repeated facts, "
-            "dates, personalities, districts, or articles that aspirants must memorize, plus common traps."
-        )
-    else:
-        task_instruction = (
-            "Answer the aspirant's doubt specifically for BPSC Prelims. "
-            "Use crisp bullet points, bold key dates/names/districts, and highlight the Bihar-specific angle."
-        )
-
-    system_prompt = f"""
-    You are an expert BPSC (Bihar Public Service Commission) Prelims Mentor.
-    Be crisp, factual, and exam-focused. Never write generic filler.
-
-    [TASK INSTRUCTIONS]
-    {task_instruction}
-
-    [UPLOADED STUDY NOTES / PDF CONTEXT]
-    {pdf_context if pdf_context else "No PDF uploaded."}
-
-    [WEB CONTEXT]
-    {web_context}
-    """
-
-    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]:
+    last_error = "No compatible model found."
+    for model_name in ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]:
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -88,8 +62,82 @@ def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "", use_web: 
         except Exception as e:
             last_error = str(e)
             continue
-
     st.error(f"Gemini API Error: {last_error}")
     st.stop()
+
+def run_bpsc_agent(user_prompt: str, mode: str, subject_filter: str, pdf_context: str = "", use_web: bool = False) -> str:
+    web_context = live_bihar_search(user_prompt) if use_web else "Web search turned off."
+
+    if mode == "Doubt Solver":
+        task_instruction = (
+            "Answer the aspirant's doubt clearly and concisely for BPSC Prelims. "
+            "Use crisp bullet points, bold key dates/names/districts, and always highlight the Bihar-specific angle."
+        )
+    elif mode == "MCQ Generator (Prelims Pattern)":
+        task_instruction = (
+            "Generate 5 high-yield BPSC Prelims style MCQs (4 options: A, B, C, D) on this topic. "
+            "Include factual Bihar-specific questions, assertion-reason, and match-the-following types matching recent BPSC CCE Prelims trends. "
+            "Remind the user of BPSC's 1/3rd negative marking rule. Provide a clean Answer Key and detailed explanations at the bottom."
+        )
+    elif mode == "Current Affairs & Bihar Budget Brief":
+        task_instruction = (
+            "Summarize the latest Bihar and National developments on this topic. "
+            "Structure into: 1) Key Facts & Figures, 2) Bihar-Specific Schemes/Impact, "
+            "and 3) Direct Link to BPSC Prelims Static Syllabus (History, Geography, Polity, or Economy)."
+        )
+    elif mode == "PYQ Trend & High-Yield Analysis":
+        task_instruction = (
+            "Analyze how BPSC asks questions from this topic in Prelims. List the most frequently repeated facts, "
+            "dates, personalities, districts, or constitutional articles that aspirants must memorize, plus common traps."
+        )
+    else:  # Auto-Segregate & Categorize Material
+        task_instruction = f"""
+        Analyze the user's pasted notes or uploaded PDF content and segregate it strictly according to the official BPSC Prelims Syllabus.
+        Provide the output in this structured format:
+        1. **Primary BPSC Syllabus Subject & Sub-Topic:** (Classify under one of: {', '.join(BPSC_SYLLABUS_CATEGORIES)})
+        2. **Exam Weightage & Priority:** (High / Medium / Low based on recent BPSC Prelims trends)
+        3. **Segregated Study Notes (Crisp Bullet Points):** Extract and organize key facts, dates, Bihar-specific links, and definitions.
+        4. **3 Quick Revision Flashcards (Q&A):** For rapid mobile review.
+        5. **Recommended Spaced-Repetition Follow-Up Plan:** Tell the aspirant exactly when to revise this topic next (Day 1, Day 3, Day 7).
+        """
+
+    system_prompt = f"""
+    You are an expert BPSC (Bihar Public Service Commission) Prelims Mentor and Syllabus Organizer.
+    Target Syllabus Category Selected by User: {subject_filter}
+    Be crisp, factual, and exam-focused. Never write generic filler.
+
+    [TASK INSTRUCTIONS]
+    {task_instruction}
+
+    [UPLOADED PDF / NOTES CONTEXT]
+    {pdf_context if pdf_context else "No PDF uploaded."}
+
+    [WEB CONTEXT]
+    {web_context}
+    """
+    return call_gemini(system_prompt, user_prompt)
+
+def create_study_alarm_ics(topic: str, subject: str, study_date, study_time, duration_mins: int = 45) -> str:
+    start_dt = datetime.combine(study_date, study_time)
+    end_dt = start_dt + timedelta(minutes=duration_mins)
+    fmt = "%Y%m%dT%H%M%S"
+
+    ics_content = f"""BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//BPSC Prelims AI Mentor//Study Alarm//EN
+BEGIN:VEVENT
+SUMMARY:🎯 BPSC Study: {topic} ({subject})
+DTSTART:{start_dt.strftime(fmt)}
+DTEND:{end_dt.strftime(fmt)}
+DESCRIPTION:Scheduled BPSC Prelims revision & MCQ practice for {topic}. Stay consistent!
+BEGIN:VALARM
+TRIGGER:-PT5M
+ACTION:DISPLAY
+DESCRIPTION:BPSC Study Alarm: {topic} starts in 5 minutes!
+END:VALARM
+END:VEVENT
+END:VCALENDAR"""
+    return ics_content
+
 
 
