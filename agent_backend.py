@@ -24,6 +24,24 @@ def get_ai_client():
         st.stop()
     return genai.Client(api_key=api_key.strip())
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_valid_models():
+    client = get_ai_client()
+    flash_models = []
+    pro_models = []
+    try:
+        for m in client.models.list():
+            name = m.name.replace("models/", "")
+            methods = getattr(m, "supported_generation_methods", None) or getattr(m, "supported_actions", []) or []
+            if not methods or "generateContent" in methods:
+                if "flash" in name and "image" not in name and "audio" not in name:
+                    flash_models.append(name)
+                elif "pro" in name and "image" not in name:
+                    pro_models.append(name)
+    except Exception:
+        pass
+    return flash_models, pro_models
+
 def extract_text_from_pdfs(uploaded_files) -> str:
     combined_text = ""
     for file in uploaded_files:
@@ -47,14 +65,19 @@ def live_bihar_search(query: str) -> str:
 
 def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto (Smart Routing)") -> str:
     client = get_ai_client()
-    
+    flash_models, pro_models = get_valid_models()
+
     if "Pro" in engine_choice:
-        models_to_try = ["gemini-3.8-pro", "gemini-3.8-flash", "gemini-flash-latest"]
+        models_to_try = pro_models + flash_models + ["gemini-3.8-pro", "gemini-3.8-flash"]
     else:
-        models_to_try = ["gemini-3.8-flash", "gemini-3.8-pro", "gemini-flash-latest"]
+        models_to_try = flash_models + pro_models + ["gemini-3.8-flash", "gemini-3.8-pro"]
+
+    # Remove duplicates while preserving order
+    seen = set()
+    ordered_models = [x for x in models_to_try if not (x in seen or seen.add(x))]
 
     last_error = "No compatible model found."
-    for model_name in models_to_try:
+    for model_name in ordered_models:
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -68,6 +91,7 @@ def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto
         except Exception as e:
             last_error = str(e)
             continue
+
     st.error(f"Gemini API Error: {last_error}")
     st.stop()
 
@@ -152,6 +176,7 @@ END:VALARM
 END:VEVENT
 END:VCALENDAR"""
     return ics_content
+
 
 
 
