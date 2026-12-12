@@ -19,14 +19,22 @@ if "custom_sources" not in st.session_state:
         {
             "name": "Bihar Govt PRD Press Releases",
             "type": "Website Link (URL)",
-            "value": "https://bihar.gov.in"
+            "value": "https://state.bihar.gov.in/prdbihar/"
         }
     ]
 
 st.title("🎯 BPSC CCE Prelims AI Teacher & Study Hub")
-st.caption("Multi-Book Library Search (200+ MB Ready), Custom Source Vault, Official Portals, Top Institutes & Mobile Alarms.")
+st.caption("Hindi & English Bilingual BPSC Mentor: Multi-Book Library, Custom Source Vault, Official Portals & Mobile Alarms.")
 
 with st.sidebar:
+    st.header("🌐 Language / भाषा")
+    language_choice = st.radio(
+        "Output Language:",
+        ["Bilingual (Hindi + English)", "Hindi (हिन्दी)", "English"],
+        horizontal=False
+    )
+
+    st.divider()
     st.header("1. Choose Study Mode")
     mode = st.radio(
         "Select Mode:",
@@ -76,7 +84,7 @@ with st.sidebar:
         st.info("💡 Tip: Add PDFs to 'bpsc_notes/' in GitHub for permanent 200+ MB storage.")
 
     uploaded_pdfs = st.file_uploader(
-        "Upload Extra eBooks / PYQ PDFs for this session:",
+        "Upload Extra eBooks / PYQ PDFs:",
         type=["pdf"],
         accept_multiple_files=True
     )
@@ -95,8 +103,8 @@ tab1, tab2, tab3, tab4 = st.tabs([
 
 with tab1:
     user_input = st.text_area(
-        "Enter your BPSC topic, question, or paste raw study notes to categorize:",
-        placeholder="Example: Bihar Budget highlights / Champaran Satyagraha / Bihar Economic Survey per capita income...",
+        "Enter your BPSC topic, question, or paste raw study notes:",
+        placeholder="Example: Bihar Budget highlights / चंपारण सत्याग्रह / Bihar Economic Survey...",
         height=120
     )
 
@@ -113,7 +121,8 @@ with tab1:
                     uploaded_pages,
                     use_web,
                     search_scope,
-                    engine_choice
+                    engine_choice,
+                    language_choice
                 )
                 st.markdown(result)
 
@@ -128,12 +137,12 @@ with tab1:
 
 with tab2:
     st.subheader("🔗 Custom Source Vault (Generate Notes Strictly from Your Chosen Sources)")
-    st.write("Add specific article URLs (from Drishti, KGS, PIB, Bihar Govt) or paste your own reference text, then select them to generate crisp BPSC notes.")
+    st.write("Add specific article URLs (from Drishti, KGS, PIB, Bihar Govt) or paste your own reference text.")
 
     with st.expander("➕ Add a New Custom Source to Vault", expanded=True):
         col_a, col_b = st.columns(2)
         with col_a:
-            src_name = st.text_input("Source Title:", placeholder="e.g., Drishti Bihar Current Affairs Dec / KGS History Notes")
+            src_name = st.text_input("Source Title:", placeholder="e.g., Drishti Bihar Current Affairs / KGS Notes")
         with col_b:
             src_type = st.selectbox("Source Type:", ["Website Link (URL)", "Pasted Text / Notes"])
 
@@ -162,7 +171,7 @@ with tab2:
 
     custom_topic = st.text_input(
         "Specific Focus Topic from these sources (Optional):",
-        placeholder="Leave blank to summarize everything in the selected sources, or type e.g. 'Bihar Industrial Policy'"
+        placeholder="Leave blank to summarize everything, or type e.g. 'Bihar Industrial Policy'"
     )
 
     if st.button("⚡ Generate BPSC Notes from Selected Sources", type="primary"):
@@ -174,7 +183,8 @@ with tab2:
                     selected_sources,
                     custom_topic,
                     subject_filter,
-                    engine_choice
+                    engine_choice,
+                    language_choice
                 )
                 st.markdown(notes_output)
 
@@ -224,9 +234,6 @@ with tab4:
             type="primary"
         )
         st.caption("Tap this button on your phone and open the downloaded file to set a ringing notification in Google Calendar / Apple Calendar 5 minutes before your study session.")
-    else:
-        st.info("Enter a topic above to generate your mobile study alarm.")
-
 
 
 
