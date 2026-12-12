@@ -7,13 +7,14 @@ from duckduckgo_search import DDGS
 from pypdf import PdfReader
 
 BPSC_SYLLABUS_CATEGORIES = [
-    "History of India & Bihar (Ancient, Medieval, Modern)",
+    "History of India & Bihar (Ancient, Medieval, Modern — ~30-35 Qs)",
+    "General Science (Physics, Chemistry, Biology — ~30 Qs)",
+    "Current Affairs (Bihar State & National — ~30 Qs)",
+    "Bihar Special (History, Geography, Economy, Schemes — ~20-25 Qs)",
     "Geography of India & Bihar (Rivers, Soils, Minerals, Census)",
     "Indian Polity & Bihar Administration (Panchayati Raj, Governance)",
     "Indian Economy & Bihar Budget / Economic Survey",
-    "General Science (Physics, Chemistry, Biology)",
-    "Current Affairs (Bihar State & National)",
-    "General Mental Ability / Maths"
+    "General Mental Ability / Maths (10 Qs)"
 ]
 
 @st.cache_resource
@@ -27,8 +28,7 @@ def get_ai_client():
 @st.cache_data(ttl=86400, show_spinner=False)
 def get_valid_models():
     client = get_ai_client()
-    flash_models = []
-    pro_models = []
+    flash_models, pro_models = [], []
     try:
         for m in client.models.list():
             name = m.name.replace("models/", "")
@@ -42,26 +42,60 @@ def get_valid_models():
         pass
     return flash_models, pro_models
 
+@st.cache_data(show_spinner=False)
+def load_permanent_repo_notes() -> str:
+    """Reads all PDFs stored inside the 'bpsc_notes' folder in your GitHub repo automatically."""
+    folder_path = "bpsc_notes"
+    if not os.path.exists(folder_path):
+        return ""
+    combined_text = ""
+    for filename in os.listdir(folder_path):
+        if filename.lower().endswith(".pdf"):
+            try:
+                reader = PdfReader(os.path.join(folder_path, filename))
+                combined_text += f"\n--- REPO NOTE: {filename} ---\n"
+                for page in reader.pages:
+                    text = page.extract_text()
+                    if text:
+                        combined_text += text + "\n"
+            except Exception:
+                continue
+    return combined_text[:25000]
+
 def extract_text_from_pdfs(uploaded_files) -> str:
     combined_text = ""
     for file in uploaded_files:
         reader = PdfReader(file)
+        combined_text += f"\n--- UPLOADED PDF: {file.name} ---\n"
         for page in reader.pages:
             text = page.extract_text()
             if text:
                 combined_text += text + "\n"
-    return combined_text[:30000]
+    return combined_text[:25000]
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def live_bihar_search(query: str) -> str:
+def targeted_bpsc_search(query: str, search_scope: str) -> str:
+    """Searches strictly within Official Bihar Govt Portals and/or Top BPSC Coaching Institutions."""
+    govt_sites = "site:bpsc.bihar.gov.in OR site:state.bihar.gov.in OR site:pib.gov.in OR site:prdbihar.gov.in"
+    institute_sites = "site:drishtiias.com OR site:khanglobalstudies.com OR site:perfectionias.com OR site:eduteria.co.in OR site:studyiq.com"
+
+    if search_scope == "Only Official Govt & BPSC Portals":
+        domain_filter = govt_sites
+    elif search_scope == "Top BPSC Institutes (Drishti, KGS, Perfection, Eduteria)":
+        domain_filter = institute_sites
+    else:
+        domain_filter = f"{govt_sites} OR {institute_sites}"
+
+    restricted_query = f"(BPSC Bihar {query}) ({domain_filter})"
+
     try:
-        with DDGS(timeout=4) as ddgs:
-            results = list(ddgs.text(f"BPSC Bihar {query}", max_results=3))
+        with DDGS(timeout=6) as ddgs:
+            results = list(ddgs.text(restricted_query, max_results=5))
             if not results:
-                return "No extra web results."
-            return "\n".join([f"- {r['title']}: {r['body']}" for r in results])
+                return "No direct public article found on the selected portals/institutes for this exact query."
+            return "\n".join([f"- [{r['title']}]: {r['body']} (Source: {r['href']})" for r in results])
     except Exception:
-        return "Skipped slow web search."
+        return "Targeted search skipped due to network timeout."
 
 def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto (Smart Routing)") -> str:
     client = get_ai_client()
@@ -72,7 +106,6 @@ def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto
     else:
         models_to_try = flash_models + pro_models + ["gemini-3.8-flash", "gemini-3.8-pro"]
 
-    # Remove duplicates while preserving order
     seen = set()
     ordered_models = [x for x in models_to_try if not (x in seen or seen.add(x))]
 
@@ -84,7 +117,7 @@ def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto
                 contents=user_prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=system_prompt,
-                    temperature=0.2
+                    temperature=0.1
                 )
             )
             return response.text
@@ -95,62 +128,67 @@ def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto
     st.error(f"Gemini API Error: {last_error}")
     st.stop()
 
-def run_bpsc_agent(user_prompt: str, mode: str, subject_filter: str, pdf_context: str = "", use_web: bool = False, engine_choice: str = "Auto (Smart Routing)") -> str:
-    web_context = live_bihar_search(user_prompt) if use_web else "Web search turned off."
+def run_bpsc_agent(
+    user_prompt: str,
+    mode: str,
+    subject_filter: str,
+    pdf_context: str = "",
+    use_web: bool = True,
+    search_scope: str = "Combined (Govt Portals + Top BPSC Institutes)",
+    engine_choice: str = "Auto (Smart Routing)"
+) -> str:
+    repo_notes = load_permanent_repo_notes()
+    combined_notes = f"{repo_notes}\n{pdf_context}".strip()
+    web_context = targeted_bpsc_search(user_prompt, search_scope) if use_web else "Web search turned off."
 
     if "Auto" in engine_choice:
-        if mode in ["PYQ Trend & High-Yield Analysis", "MCQ Generator (Prelims Pattern)"]:
-            selected_engine = "Pro (Deep Analysis)"
-        else:
-            selected_engine = "Flash (Fast)"
+        selected_engine = "Pro (Deep Analysis)" if mode in ["PYQ Trend & High-Yield Analysis", "MCQ Generator (Prelims Pattern)"] else "Flash (Fast)"
     else:
         selected_engine = engine_choice
 
     if mode == "Doubt Solver":
         task_instruction = (
-            "Answer the aspirant's doubt clearly and concisely for BPSC Prelims. "
-            "Use crisp bullet points, bold key dates/names/districts, and always highlight the Bihar-specific angle."
+            "Answer strictly for BPSC CCE Prelims using the provided repository PDFs, Govt portals, and Top BPSC Institute notes. "
+            "Give exact Bihar districts, dates, committees, and facts. Cite the source link or PDF name."
         )
     elif mode == "MCQ Generator (Prelims Pattern)":
         task_instruction = (
-            "Generate 5 high-yield BPSC Prelims style MCQs (4 options: A, B, C, D) on this topic. "
-            "Include factual Bihar-specific questions, assertion-reason, and match-the-following types matching recent BPSC CCE Prelims trends. "
-            "Remind the user of BPSC's 1/3rd negative marking rule. Provide a clean Answer Key and detailed explanations at the bottom."
+            "Generate 5 high-difficulty BPSC CCE Prelims MCQs (4 options: A, B, C, D) matching recent 69th/70th/71st BPSC patterns: "
+            "include multi-statement questions, 'How many pairs are correctly matched', and Bihar-specific factual traps. "
+            "Include 1/3rd negative marking warning, Answer Key, and source-backed explanations."
         )
     elif mode == "Current Affairs & Bihar Budget Brief":
         task_instruction = (
-            "Summarize the latest Bihar and National developments on this topic. "
-            "Structure into: 1) Key Facts & Figures, 2) Bihar-Specific Schemes/Impact, "
-            "and 3) Direct Link to BPSC Prelims Static Syllabus (History, Geography, Polity, or Economy)."
+            "Extract exam-relevant facts from Bihar Govt schemes, Budget, Economic Survey, and top BPSC institute current affairs. "
+            "Format: 1) Exact Figures/Allocations, 2) Target Districts/Beneficiaries, 3) Link to BPSC Static Syllabus."
         )
     elif mode == "PYQ Trend & High-Yield Analysis":
         task_instruction = (
-            "Analyze how BPSC asks questions from this topic in Prelims. List the most repeated facts, "
-            "dates, personalities, districts, or articles that aspirants must memorize, plus common traps."
+            "Break down how BPSC CCE Prelims frames tricky questions on this topic. List repeated keywords, "
+            "chronological sequences, and common elimination traps used by BPSC."
         )
     else:
         task_instruction = f"""
-        Analyze the user's pasted notes or uploaded PDF content and segregate it strictly according to the official BPSC Prelims Syllabus.
-        Provide the output in this structured format:
-        1. **Primary BPSC Syllabus Subject & Sub-Topic:** (Classify under one of: {', '.join(BPSC_SYLLABUS_CATEGORIES)})
-        2. **Exam Weightage & Priority:** (High / Medium / Low based on recent BPSC Prelims trends)
-        3. **Segregated Study Notes (Crisp Bullet Points):** Extract and organize key facts, dates, Bihar-specific links, and definitions.
-        4. **3 Quick Revision Flashcards (Q&A):** For rapid mobile review.
-        5. **Recommended Spaced-Repetition Follow-Up Plan:** Tell the aspirant exactly when to revise this topic next (Day 1, Day 3, Day 7).
+        Segregate the study material strictly into the BPSC CCE Prelims Syllabus:
+        1. **Syllabus Tag:** (Choose from: {', '.join(BPSC_SYLLABUS_CATEGORIES)})
+        2. **Prelims ROI (Return on Investment):** High / Medium / Low based on BPSC 150-question weightage.
+        3. **Micro-Notes (Bullet Points):** Only hard facts, dates, Bihar districts, and articles.
+        4. **3 Active-Recall Flashcards (Q&A)**
+        5. **Spaced-Repetition Schedule:** Day 1, Day 3, Day 7 revision targets.
         """
 
     system_prompt = f"""
-    You are an expert BPSC (Bihar Public Service Commission) Prelims Mentor and Syllabus Organizer.
-    Target Syllabus Category Selected by User: {subject_filter}
-    Be crisp, factual, and exam-focused. Never write generic filler.
+    You are a dedicated BPSC CCE Prelims Specialist AI.
+    Target Subject Filter: {subject_filter}
+    STRICT RULE: No generic internet filler. Rely ONLY on the PDFs and targeted Bihar Govt / Top BPSC Institute sources below. Always cite your source.
 
-    [TASK INSTRUCTIONS]
+    [TASK]
     {task_instruction}
 
-    [UPLOADED PDF / NOTES CONTEXT]
-    {pdf_context if pdf_context else "No PDF uploaded."}
+    [PERMANENT REPO NOTES & UPLOADED PDFs]
+    {combined_notes if combined_notes else "No PDF notes loaded."}
 
-    [WEB CONTEXT]
+    [TARGETED GOVT & TOP BPSC INSTITUTE SEARCH ({search_scope})]
     {web_context}
     """
     return call_gemini(system_prompt, user_prompt, selected_engine)
@@ -160,14 +198,14 @@ def create_study_alarm_ics(topic: str, subject: str, study_date, study_time, dur
     end_dt = start_dt + timedelta(minutes=duration_mins)
     fmt = "%Y%m%dT%H%M%S"
 
-    ics_content = f"""BEGIN:VCALENDAR
+    return f"""BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//BPSC Prelims AI Mentor//Study Alarm//EN
 BEGIN:VEVENT
 SUMMARY:🎯 BPSC Study: {topic} ({subject})
 DTSTART:{start_dt.strftime(fmt)}
 DTEND:{end_dt.strftime(fmt)}
-DESCRIPTION:Scheduled BPSC Prelims revision & MCQ practice for {topic}. Stay consistent!
+DESCRIPTION:Scheduled BPSC CCE Prelims revision & MCQ practice for {topic}.
 BEGIN:VALARM
 TRIGGER:-PT5M
 ACTION:DISPLAY
@@ -175,7 +213,7 @@ DESCRIPTION:BPSC Study Alarm: {topic} starts in 5 minutes!
 END:VALARM
 END:VEVENT
 END:VCALENDAR"""
-    return ics_content
+
 
 
 
