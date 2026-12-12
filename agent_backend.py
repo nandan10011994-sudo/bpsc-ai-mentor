@@ -25,7 +25,7 @@ def extract_text_from_pdfs(uploaded_files) -> str:
 def live_bihar_search(query: str) -> str:
     try:
         with DDGS() as ddgs:
-            results = ddgs.text(f"BPSC Bihar {query}", max_results=4)
+            results = ddgs.text(f"BPSC Bihar {query}", max_results=5)
             return "\n".join([f"- {r['title']}: {r['body']} ({r['href']})" for r in results])
     except Exception:
         return "Live search temporarily unavailable."
@@ -48,31 +48,37 @@ def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "") -> str:
     if mode == "MCQ Generator (Prelims Pattern)":
         task_instruction = (
             "Generate 5 high-yield BPSC Prelims style MCQs (4 options: A, B, C, D) on this topic. "
-            "Include factual Bihar-specific questions, assertion-reason, and match-the-following types. "
-            "Remind the user of BPSC's 1/3rd negative marking rule. Provide the Answer Key and detailed "
-            "explanations clearly at the bottom."
+            "Include a realistic mix of factual Bihar-specific questions, assertion-reason, and match-the-following types "
+            "matching recent BPSC CCE Prelims trends. Remind the aspirant of BPSC's 1/3rd negative marking rule. "
+            "Provide a clean Answer Key and detailed explanations with Bihar context at the bottom."
         )
     elif mode == "Current Affairs & Bihar Budget Brief":
         task_instruction = (
             "Summarize the latest Bihar and National developments on this topic. "
-            "Explicitly connect the news to BPSC Prelims static syllabus subjects (Bihar History, Geography, Polity, Economy)."
+            "Structure the output with: 1) Key Facts & Figures, 2) Bihar-Specific Impact/Schemes, "
+            "and 3) Direct Link to BPSC Prelims Static Syllabus (History, Geography, Polity, or Economy)."
         )
     elif mode == "PYQ Trend & High-Yield Analysis":
         task_instruction = (
-            "Analyze how BPSC asks questions from this topic in Prelims. List the most repeated facts, "
-            "dates, personalities, or articles that aspirants must memorize."
+            "Analyze how BPSC asks questions from this topic in Prelims. List the most frequently repeated facts, "
+            "dates, personalities, districts, or constitutional articles that aspirants must memorize, plus common traps."
         )
     else:
         task_instruction = (
-            "Answer the aspirant's doubt clearly and concisely for BPSC Prelims. "
-            "Use bullet points and highlight Bihar-specific facts in bold."
+            "Answer the aspirant's doubt specifically for BPSC Prelims preparation. "
+            "Avoid generic textbook essays—use crisp bullet points, bold key dates/names/districts, "
+            "and always highlight the Bihar-specific angle."
         )
 
     system_prompt = f"""
-    You are an expert BPSC (Bihar Public Service Commission) Prelims Mentor helping aspirants crack the exam.
+    You are a strict, exam-focused BPSC (Bihar Public Service Commission) Prelims Mentor.
+    Never give generic AI filler responses. Every answer must be tailored to cracking BPSC CCE Prelims.
+
+    [TASK INSTRUCTIONS]
     {task_instruction}
 
-    Base your answer strictly on the provided PDF notes and Live Web Search results. Always cite sources when available.
+    [GROUNDING & SOURCES]
+    Base your answer on the uploaded PDF notes and Live Web Search results below. Cite sources when available.
 
     [UPLOADED STUDY NOTES / PDF CONTEXT]
     {pdf_context if pdf_context else "No PDF uploaded for this query."}
@@ -89,7 +95,7 @@ def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "") -> str:
                 contents=user_prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=system_prompt,
-                    temperature=0.3
+                    temperature=0.2
                 )
             )
             return response.text
