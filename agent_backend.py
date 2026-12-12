@@ -46,7 +46,6 @@ def get_valid_models():
 
 @st.cache_data(show_spinner=False)
 def index_permanent_library() -> list:
-    """Indexes every page of every PDF in 'bpsc_notes/' so you can store 200+ MB of eBooks and search accurately."""
     folder_path = "bpsc_notes"
     pages_index = []
     if not os.path.exists(folder_path):
@@ -84,7 +83,6 @@ def index_uploaded_pdfs(uploaded_files) -> list:
     return pages_index
 
 def search_relevant_pages(query: str, all_pages: list, top_k: int = 8) -> str:
-    """Finds the most relevant pages across hundreds of MB of PDFs using keyword relevance scoring."""
     if not all_pages:
         return ""
     keywords = [w.lower() for w in re.findall(r"\w+", query) if len(w) > 2]
@@ -109,7 +107,6 @@ def search_relevant_pages(query: str, all_pages: list, top_k: int = 8) -> str:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_custom_url_text(url: str) -> str:
-    """Fetches clean readable text directly from a user-provided article URL."""
     try:
         req = urllib.request.Request(url.strip(), headers={"User-Agent": "Mozilla/5.0"})
         html = urllib.request.urlopen(req, timeout=8).read().decode("utf-8", errors="ignore")
@@ -122,7 +119,6 @@ def fetch_custom_url_text(url: str) -> str:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def targeted_bpsc_search(query: str, search_scope: str) -> str:
-    """Searches strictly within Official Bihar Govt Portals and/or Top BPSC Coaching Institutions."""
     govt_sites = "site:bpsc.bihar.gov.in OR site:state.bihar.gov.in OR site:pib.gov.in OR site:prdbihar.gov.in"
     institute_sites = "site:drishtiias.com OR site:khanglobalstudies.com OR site:perfectionias.com OR site:eduteria.co.in OR site:studyiq.com"
 
@@ -176,7 +172,6 @@ def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto
     st.stop()
 
 def generate_notes_from_custom_sources(selected_sources: list, target_topic: str, subject_filter: str, engine_choice: str) -> str:
-    """Builds dedicated BPSC CCE Prelims notes strictly from the user's selected Custom Source Vault items."""
     compiled_source_material = ""
     for src in selected_sources:
         if src["type"] == "Website Link (URL)":
@@ -224,6 +219,13 @@ def run_bpsc_agent(
     if mode == "Doubt Solver":
         task_instruction = (
             "Teach and clarify this topic like an expert BPSC CCE Mentor. Combine facts from the eBooks/PDFs and trusted portals. "
+            "Highlight exact Bihar districts, dates, committees, and statutory facts in bold. Cite the exact book/PDF page number or source URL."
+        )
+    elif mode == "MCQ Generator (Prelims Pattern)":
+        task_instruction = (
+            "Generate 5 high-difficulty BPSC CCE Prelims MCQs (4 options: A, B, C, D) matching recent 69th/70th/71st BPSC patterns: "
+            "include multi-statement questions, 'How many pairs are correctly matched', and Bihar-specific factual traps. "
+
 
 
 
