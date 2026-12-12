@@ -1,4 +1,6 @@
 import os
+import re
+import urllib.request
 from datetime import datetime, timedelta
 import streamlit as st
 from google import genai
@@ -43,35 +45,80 @@ def get_valid_models():
     return flash_models, pro_models
 
 @st.cache_data(show_spinner=False)
-def load_permanent_repo_notes() -> str:
-    """Reads all PDFs stored inside the 'bpsc_notes' folder in your GitHub repo automatically."""
+def index_permanent_library() -> list:
+    """Indexes every page of every PDF in 'bpsc_notes/' so you can store 200+ MB of eBooks and search accurately."""
     folder_path = "bpsc_notes"
+    pages_index = []
     if not os.path.exists(folder_path):
-        return ""
-    combined_text = ""
+        return pages_index
+
     for filename in os.listdir(folder_path):
         if filename.lower().endswith(".pdf"):
             try:
                 reader = PdfReader(os.path.join(folder_path, filename))
-                combined_text += f"\n--- REPO NOTE: {filename} ---\n"
-                for page in reader.pages:
+                for page_num, page in enumerate(reader.pages, start=1):
                     text = page.extract_text()
-                    if text:
-                        combined_text += text + "\n"
+                    if text and len(text.strip()) > 40:
+                        pages_index.append({
+                            "source": f"{filename} (Page {page_num})",
+                            "text": text.strip()
+                        })
             except Exception:
                 continue
-    return combined_text[:25000]
+    return pages_index
 
-def extract_text_from_pdfs(uploaded_files) -> str:
-    combined_text = ""
+def index_uploaded_pdfs(uploaded_files) -> list:
+    pages_index = []
     for file in uploaded_files:
-        reader = PdfReader(file)
-        combined_text += f"\n--- UPLOADED PDF: {file.name} ---\n"
-        for page in reader.pages:
-            text = page.extract_text()
-            if text:
-                combined_text += text + "\n"
-    return combined_text[:25000]
+        try:
+            reader = PdfReader(file)
+            for page_num, page in enumerate(reader.pages, start=1):
+                text = page.extract_text()
+                if text and len(text.strip()) > 40:
+                    pages_index.append({
+                        "source": f"Uploaded: {file.name} (Page {page_num})",
+                        "text": text.strip()
+                    })
+        except Exception:
+            continue
+    return pages_index
+
+def search_relevant_pages(query: str, all_pages: list, top_k: int = 8) -> str:
+    """Finds the most relevant pages across hundreds of MB of PDFs using keyword relevance scoring."""
+    if not all_pages:
+        return ""
+    keywords = [w.lower() for w in re.findall(r"\w+", query) if len(w) > 2]
+    if not keywords:
+        selected = all_pages[:top_k]
+        return "\n\n".join([f"--- [{p['source']}] ---\n{p['text'][:3500]}" for p in selected])
+
+    scored_pages = []
+    for page in all_pages:
+        text_lower = page["text"].lower()
+        score = sum(text_lower.count(kw) for kw in keywords)
+        if score > 0:
+            scored_pages.append((score, page))
+
+    scored_pages.sort(key=lambda x: x[0], reverse=True)
+    top_pages = [p for _, p in scored_pages[:top_k]]
+
+    if not top_pages:
+        top_pages = all_pages[:4]
+
+    return "\n\n".join([f"--- [{p['source']}] ---\n{p['text'][:3500]}" for p in top_pages])
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_custom_url_text(url: str) -> str:
+    """Fetches clean readable text directly from a user-provided article URL."""
+    try:
+        req = urllib.request.Request(url.strip(), headers={"User-Agent": "Mozilla/5.0"})
+        html = urllib.request.urlopen(req, timeout=8).read().decode("utf-8", errors="ignore")
+        clean = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>", " ", html, flags=re.DOTALL)
+        text = re.sub(r"<[^>]+>", " ", clean)
+        text = re.sub(r"\s+", " ", text).strip()
+        return f"\n--- CUSTOM URL SOURCE ({url}) ---\n{text[:12000]}\n"
+    except Exception as e:
+        return f"\n--- CUSTOM URL ({url}): Could not fetch directly ({e}) ---\n"
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def targeted_bpsc_search(query: str, search_scope: str) -> str:
@@ -128,17 +175,45 @@ def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto
     st.error(f"Gemini API Error: {last_error}")
     st.stop()
 
+def generate_notes_from_custom_sources(selected_sources: list, target_topic: str, subject_filter: str, engine_choice: str) -> str:
+    """Builds dedicated BPSC CCE Prelims notes strictly from the user's selected Custom Source Vault items."""
+    compiled_source_material = ""
+    for src in selected_sources:
+        if src["type"] == "Website Link (URL)":
+            compiled_source_material += fetch_custom_url_text(src["value"])
+        else:
+            compiled_source_material += f"\n--- SAVED SOURCE: {src['name']} ---\n{src['value']}\n"
+
+    system_prompt = f"""
+    You are an experienced BPSC CCE Teacher and Note-Maker.
+    STRICT RULE: Generate notes ONLY from the user's selected Custom Sources provided below. Do NOT bring outside generic facts unless explaining a term directly mentioned in the source.
+    Target Syllabus Subject: {subject_filter}
+
+    Format the generated notes strictly for BPSC CCE Prelims revision:
+    1. **Syllabus Classification & Exam Priority**
+    2. **Teacher's Master Revision Notes (Bullet Points):** Highlight exact dates, Bihar districts, committees, figures, and schemes in **bold**.
+    3. **Prelims Trap Alert:** Point out 2-3 confusing facts from this source that BPSC examiners twist in statements.
+    4. **3 Practice MCQs (4 Options + Answer Key)** based strictly on these notes.
+
+    [USER'S SELECTED CUSTOM SOURCES]
+    {compiled_source_material}
+    """
+    prompt = f"Generate complete BPSC CCE Prelims revision notes on: {target_topic}" if target_topic.strip() else "Generate complete BPSC CCE Prelims revision notes from all selected sources."
+    return call_gemini(system_prompt, prompt, engine_choice)
+
 def run_bpsc_agent(
     user_prompt: str,
     mode: str,
     subject_filter: str,
-    pdf_context: str = "",
+    uploaded_pages: list = None,
     use_web: bool = True,
     search_scope: str = "Combined (Govt Portals + Top BPSC Institutes)",
     engine_choice: str = "Auto (Smart Routing)"
 ) -> str:
-    repo_notes = load_permanent_repo_notes()
-    combined_notes = f"{repo_notes}\n{pdf_context}".strip()
+    repo_pages = index_permanent_library()
+    all_pages = repo_pages + (uploaded_pages or [])
+    matched_book_context = search_relevant_pages(user_prompt, all_pages, top_k=8)
+
     web_context = targeted_bpsc_search(user_prompt, search_scope) if use_web else "Web search turned off."
 
     if "Auto" in engine_choice:
@@ -148,71 +223,8 @@ def run_bpsc_agent(
 
     if mode == "Doubt Solver":
         task_instruction = (
-            "Answer strictly for BPSC CCE Prelims using the provided repository PDFs, Govt portals, and Top BPSC Institute notes. "
-            "Give exact Bihar districts, dates, committees, and facts. Cite the source link or PDF name."
-        )
-    elif mode == "MCQ Generator (Prelims Pattern)":
-        task_instruction = (
-            "Generate 5 high-difficulty BPSC CCE Prelims MCQs (4 options: A, B, C, D) matching recent 69th/70th/71st BPSC patterns: "
-            "include multi-statement questions, 'How many pairs are correctly matched', and Bihar-specific factual traps. "
-            "Include 1/3rd negative marking warning, Answer Key, and source-backed explanations."
-        )
-    elif mode == "Current Affairs & Bihar Budget Brief":
-        task_instruction = (
-            "Extract exam-relevant facts from Bihar Govt schemes, Budget, Economic Survey, and top BPSC institute current affairs. "
-            "Format: 1) Exact Figures/Allocations, 2) Target Districts/Beneficiaries, 3) Link to BPSC Static Syllabus."
-        )
-    elif mode == "PYQ Trend & High-Yield Analysis":
-        task_instruction = (
-            "Break down how BPSC CCE Prelims frames tricky questions on this topic. List repeated keywords, "
-            "chronological sequences, and common elimination traps used by BPSC."
-        )
-    else:
-        task_instruction = f"""
-        Segregate the study material strictly into the BPSC CCE Prelims Syllabus:
-        1. **Syllabus Tag:** (Choose from: {', '.join(BPSC_SYLLABUS_CATEGORIES)})
-        2. **Prelims ROI (Return on Investment):** High / Medium / Low based on BPSC 150-question weightage.
-        3. **Micro-Notes (Bullet Points):** Only hard facts, dates, Bihar districts, and articles.
-        4. **3 Active-Recall Flashcards (Q&A)**
-        5. **Spaced-Repetition Schedule:** Day 1, Day 3, Day 7 revision targets.
-        """
+            "Teach and clarify this topic like an expert BPSC CCE Mentor. Combine facts from the eBooks/PDFs and trusted portals. "
 
-    system_prompt = f"""
-    You are a dedicated BPSC CCE Prelims Specialist AI.
-    Target Subject Filter: {subject_filter}
-    STRICT RULE: No generic internet filler. Rely ONLY on the PDFs and targeted Bihar Govt / Top BPSC Institute sources below. Always cite your source.
-
-    [TASK]
-    {task_instruction}
-
-    [PERMANENT REPO NOTES & UPLOADED PDFs]
-    {combined_notes if combined_notes else "No PDF notes loaded."}
-
-    [TARGETED GOVT & TOP BPSC INSTITUTE SEARCH ({search_scope})]
-    {web_context}
-    """
-    return call_gemini(system_prompt, user_prompt, selected_engine)
-
-def create_study_alarm_ics(topic: str, subject: str, study_date, study_time, duration_mins: int = 45) -> str:
-    start_dt = datetime.combine(study_date, study_time)
-    end_dt = start_dt + timedelta(minutes=duration_mins)
-    fmt = "%Y%m%dT%H%M%S"
-
-    return f"""BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//BPSC Prelims AI Mentor//Study Alarm//EN
-BEGIN:VEVENT
-SUMMARY:🎯 BPSC Study: {topic} ({subject})
-DTSTART:{start_dt.strftime(fmt)}
-DTEND:{end_dt.strftime(fmt)}
-DESCRIPTION:Scheduled BPSC CCE Prelims revision & MCQ practice for {topic}.
-BEGIN:VALARM
-TRIGGER:-PT5M
-ACTION:DISPLAY
-DESCRIPTION:BPSC Study Alarm: {topic} starts in 5 minutes!
-END:VALARM
-END:VEVENT
-END:VCALENDAR"""
 
 
 
