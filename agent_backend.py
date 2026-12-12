@@ -45,10 +45,16 @@ def live_bihar_search(query: str) -> str:
     except Exception:
         return "Skipped slow web search."
 
-def call_gemini(system_prompt: str, user_prompt: str) -> str:
+def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto (Smart Routing)") -> str:
     client = get_ai_client()
+    
+    if "Pro" in engine_choice:
+        models_to_try = ["gemini-3.8-pro", "gemini-3.8-flash", "gemini-flash-latest"]
+    else:
+        models_to_try = ["gemini-3.8-flash", "gemini-3.8-pro", "gemini-flash-latest"]
+
     last_error = "No compatible model found."
-    for model_name in ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]:
+    for model_name in models_to_try:
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -65,8 +71,16 @@ def call_gemini(system_prompt: str, user_prompt: str) -> str:
     st.error(f"Gemini API Error: {last_error}")
     st.stop()
 
-def run_bpsc_agent(user_prompt: str, mode: str, subject_filter: str, pdf_context: str = "", use_web: bool = False) -> str:
+def run_bpsc_agent(user_prompt: str, mode: str, subject_filter: str, pdf_context: str = "", use_web: bool = False, engine_choice: str = "Auto (Smart Routing)") -> str:
     web_context = live_bihar_search(user_prompt) if use_web else "Web search turned off."
+
+    if "Auto" in engine_choice:
+        if mode in ["PYQ Trend & High-Yield Analysis", "MCQ Generator (Prelims Pattern)"]:
+            selected_engine = "Pro (Deep Analysis)"
+        else:
+            selected_engine = "Flash (Fast)"
+    else:
+        selected_engine = engine_choice
 
     if mode == "Doubt Solver":
         task_instruction = (
@@ -87,10 +101,10 @@ def run_bpsc_agent(user_prompt: str, mode: str, subject_filter: str, pdf_context
         )
     elif mode == "PYQ Trend & High-Yield Analysis":
         task_instruction = (
-            "Analyze how BPSC asks questions from this topic in Prelims. List the most frequently repeated facts, "
-            "dates, personalities, districts, or constitutional articles that aspirants must memorize, plus common traps."
+            "Analyze how BPSC asks questions from this topic in Prelims. List the most repeated facts, "
+            "dates, personalities, districts, or articles that aspirants must memorize, plus common traps."
         )
-    else:  # Auto-Segregate & Categorize Material
+    else:
         task_instruction = f"""
         Analyze the user's pasted notes or uploaded PDF content and segregate it strictly according to the official BPSC Prelims Syllabus.
         Provide the output in this structured format:
@@ -115,7 +129,7 @@ def run_bpsc_agent(user_prompt: str, mode: str, subject_filter: str, pdf_context
     [WEB CONTEXT]
     {web_context}
     """
-    return call_gemini(system_prompt, user_prompt)
+    return call_gemini(system_prompt, user_prompt, selected_engine)
 
 def create_study_alarm_ics(topic: str, subject: str, study_date, study_time, duration_mins: int = 45) -> str:
     start_dt = datetime.combine(study_date, study_time)
@@ -138,6 +152,7 @@ END:VALARM
 END:VEVENT
 END:VCALENDAR"""
     return ics_content
+
 
 
 
