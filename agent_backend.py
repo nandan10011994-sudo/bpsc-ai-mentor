@@ -30,6 +30,17 @@ def live_bihar_search(query: str) -> str:
     except Exception:
         return "Live search temporarily unavailable."
 
+def get_available_models(client) -> list:
+    candidates = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.0-flash"]
+    try:
+        for m in client.models.list():
+            name = m.name.replace("models/", "")
+            if "flash" in name and name not in candidates:
+                candidates.append(name)
+    except Exception:
+        pass
+    return candidates
+
 def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "") -> str:
     client = get_ai_client()
     web_context = live_bihar_search(user_prompt)
@@ -70,7 +81,8 @@ def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "") -> str:
     {web_context}
     """
 
-    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+    last_error = "No compatible model found."
+    for model_name in get_available_models(client):
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -86,5 +98,5 @@ def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "") -> str:
             continue
 
     st.error(f"Gemini API Error: {last_error}")
-    st.info("Tip: Check that your GEMINI_API_KEY in Streamlit Secrets starts with 'AIzaSy' and has no extra characters.")
     st.stop()
+
