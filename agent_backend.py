@@ -45,7 +45,7 @@ def get_valid_models():
     return flash_models, pro_models
 
 @st.cache_data(show_spinner=False)
-def index_permanent_library() -> list:
+def index_permanent_library():
     folder_path = "bpsc_notes"
     pages_index = []
     if not os.path.exists(folder_path):
@@ -62,7 +62,7 @@ def index_permanent_library() -> list:
                 continue
     return pages_index
 
-def index_uploaded_pdfs(uploaded_files) -> list:
+def index_uploaded_pdfs(uploaded_files):
     pages_index = []
     for file in uploaded_files:
         try:
@@ -75,7 +75,7 @@ def index_uploaded_pdfs(uploaded_files) -> list:
             continue
     return pages_index
 
-def search_relevant_pages(query: str, all_pages: list, top_k: int = 8) -> str:
+def search_relevant_pages(query, all_pages, top_k=8):
     if not all_pages:
         return ""
     keywords = [w.lower() for w in re.findall(r"\w+", query) if len(w) > 2]
@@ -91,7 +91,7 @@ def search_relevant_pages(query: str, all_pages: list, top_k: int = 8) -> str:
     return "\n\n".join([f"--- [{p['source']}] ---\n{p['text'][:3500]}" for p in top_pages])
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def fetch_custom_url_text(url: str) -> str:
+def fetch_custom_url_text(url):
     try:
         req = urllib.request.Request(url.strip(), headers={"User-Agent": "Mozilla/5.0"})
         html = urllib.request.urlopen(req, timeout=8).read().decode("utf-8", errors="ignore")
@@ -102,7 +102,7 @@ def fetch_custom_url_text(url: str) -> str:
         return f"\n--- CUSTOM URL ({url}): Could not fetch ({e}) ---\n"
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def targeted_bpsc_search(query: str, search_scope: str) -> str:
+def targeted_bpsc_search(query, search_scope):
     govt = "site:bpsc.bihar.gov.in OR site:state.bihar.gov.in OR site:pib.gov.in OR site:prdbihar.gov.in"
     inst = "site:drishtiias.com OR site:khanglobalstudies.com OR site:perfectionias.com OR site:eduteria.co.in OR site:studyiq.com"
     if search_scope == "Only Official Govt & BPSC Portals":
@@ -120,7 +120,7 @@ def targeted_bpsc_search(query: str, search_scope: str) -> str:
     except Exception:
         return "Targeted search skipped due to timeout."
 
-def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto (Smart Routing)") -> str:
+def call_gemini(system_prompt, user_prompt, engine_choice="Auto (Smart Routing)"):
     client = get_ai_client()
     flash_models, pro_models = get_valid_models()
     if "Pro" in engine_choice:
@@ -143,7 +143,7 @@ def call_gemini(system_prompt: str, user_prompt: str, engine_choice: str = "Auto
     st.error(f"Gemini API Error: {last_error}")
     st.stop()
 
-def generate_notes_from_custom_sources(selected_sources: list, target_topic: str, subject_filter: str, engine_choice: str) -> str:
+def generate_notes_from_custom_sources(selected_sources, target_topic, subject_filter, engine_choice):
     compiled = ""
     for src in selected_sources:
         if src["type"] == "Website Link (URL)":
@@ -159,15 +159,7 @@ def generate_notes_from_custom_sources(selected_sources: list, target_topic: str
     prompt = f"Generate BPSC CCE Prelims notes on: {target_topic}" if target_topic.strip() else "Generate BPSC CCE Prelims notes from all selected sources."
     return call_gemini(sys_prompt, prompt, engine_choice)
 
-def run_bpsc_agent(
-    user_prompt: str,
-    mode: str,
-    subject_filter: str,
-    uploaded_pages: list = None,
-    use_web: bool = True,
-    search_scope: str = "Combined (Govt Portals + Top BPSC Institutes)",
-    engine_choice: str = "Auto (Smart Routing)"
-) -> str:
+def run_bpsc_agent(user_prompt, mode, subject_filter, uploaded_pages=None, use_web=True, search_scope="Combined (Govt Portals + Top BPSC Institutes)", engine_choice="Auto (Smart Routing)"):
     all_pages = index_permanent_library() + (uploaded_pages or [])
     book_ctx = search_relevant_pages(user_prompt, all_pages, top_k=8)
     web_ctx = targeted_bpsc_search(user_prompt, search_scope) if use_web else "Web search off."
@@ -196,15 +188,17 @@ def run_bpsc_agent(
     )
     return call_gemini(sys_prompt, user_prompt, engine)
 
-def create_study_alarm_ics(topic: str, subject: str, study_date, study_time, duration_mins: int = 45) -> str:
+def create_study_alarm_ics(topic, subject, study_date, study_time, duration_mins=45):
     start_dt = datetime.combine(study_date, study_time)
     end_dt = start_dt + timedelta(minutes=duration_mins)
     fmt = "%Y%m%dT%H%M%S"
-    return (
-        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//BPSC Mentor//EN\nBEGIN:VEVENT\n"
-        f"SUMMARY:🎯 BPSC Study: {topic} ({subject})\n"
-        f"DTSTART:{start_dt.strftime(fmt)}\nDTEND:{end_dt.strftime(fmt)}\n"
-
+    ics = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//BPSC Mentor//EN\nBEGIN:VEVENT\n"
+    ics += f"SUMMARY:BPSC Study: {topic} ({subject})\n"
+    ics += f"DTSTART:{start_dt.strftime(fmt)}\n"
+    ics += f"DTEND:{end_dt.strftime(fmt)}\n"
+    ics += f"DESCRIPTION:Scheduled BPSC CCE Prelims revision for {topic}.\n"
+    ics += "BEGIN:VALARM\nTRIGGER:-PT5M\nACTION:DISPLAY\n"
+    ics += f"DESCRIPTION:BPSC Study Alarm: {topic} starts in 5 minutes!\n"
 
 
 
