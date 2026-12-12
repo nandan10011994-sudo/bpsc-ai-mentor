@@ -3,8 +3,10 @@ import streamlit as st
 from agent_backend import (
     BPSC_SYLLABUS_CATEGORIES,
     run_bpsc_agent,
-    extract_text_from_pdfs,
-    create_study_alarm_ics
+    index_permanent_library,
+    index_uploaded_pdfs,
+    create_study_alarm_ics,
+    generate_notes_from_custom_sources
 )
 
 st.set_page_config(page_title="BPSC CCE Prelims AI Mentor", page_icon="🎯", layout="wide")
@@ -12,8 +14,17 @@ st.set_page_config(page_title="BPSC CCE Prelims AI Mentor", page_icon="🎯", la
 if "study_vault" not in st.session_state:
     st.session_state.study_vault = []
 
-st.title("🎯 BPSC CCE Prelims AI Preparation Agent")
-st.caption("Dedicated BPSC Mentor: Official Bihar Govt Portals, Top BPSC Institutes (Drishti, KGS, Perfection, Eduteria), Syllabus Vault & Mobile Alarms.")
+if "custom_sources" not in st.session_state:
+    st.session_state.custom_sources = [
+        {
+            "name": "Bihar Govt PRD Press Releases",
+            "type": "Website Link (URL)",
+            "value": "https://bihar.gov.in"
+        }
+    ]
+
+st.title("🎯 BPSC CCE Prelims AI Teacher & Study Hub")
+st.caption("Multi-Book Library Search (200+ MB Ready), Custom Source Vault, Official Portals, Top Institutes & Mobile Alarms.")
 
 with st.sidebar:
     st.header("1. Choose Study Mode")
@@ -57,38 +68,49 @@ with st.sidebar:
     )
 
     st.divider()
-    st.header("4. Upload Extra Notes / PDFs")
+    st.header("4. eBook & PDF Library")
+    repo_pages = index_permanent_library()
+    if repo_pages:
+        st.success(f"📚 Permanent Library Active: {len(repo_pages)} pages indexed from 'bpsc_notes/'")
+    else:
+        st.info("💡 Tip: Add PDFs to 'bpsc_notes/' in GitHub for permanent 200+ MB storage.")
+
     uploaded_pdfs = st.file_uploader(
-        "Upload PDFs (in addition to repo 'bpsc_notes/' folder)",
+        "Upload Extra eBooks / PYQ PDFs for this session:",
         type=["pdf"],
         accept_multiple_files=True
     )
-    pdf_text = ""
+    uploaded_pages = []
     if uploaded_pdfs:
-        with st.spinner("Reading PDFs..."):
-            pdf_text = extract_text_from_pdfs(uploaded_pdfs)
-        st.success(f"Loaded {len(uploaded_pdfs)} PDF(s)!")
+        with st.spinner("Indexing uploaded PDFs..."):
+            uploaded_pages = index_uploaded_pdfs(uploaded_pdfs)
+        st.success(f"Indexed {len(uploaded_pages)} extra pages!")
 
-tab1, tab2, tab3 = st.tabs(["🎯 AI Mentor & Study", "🗂️ Segregated Vault", "⏰ Mobile Study Alarm"])
+tab1, tab2, tab3, tab4 = st.tabs([
+    "🎯 AI Teacher & Study",
+    "🔗 Custom Source Vault",
+    "🗂️ Segregated Notes Vault",
+    "⏰ Mobile Study Alarm"
+])
 
 with tab1:
     user_input = st.text_area(
         "Enter your BPSC topic, question, or paste raw study notes to categorize:",
-        placeholder="Example: Bihar Budget 2026-27 highlights / Champaran Satyagraha / Bihar Economic Survey per capita income...",
+        placeholder="Example: Bihar Budget highlights / Champaran Satyagraha / Bihar Economic Survey per capita income...",
         height=120
     )
 
-    if st.button("Run BPSC Mentor", type="primary"):
-        if not user_input.strip() and not pdf_text:
+    if st.button("Run BPSC Teacher", type="primary"):
+        if not user_input.strip() and not uploaded_pages and not repo_pages:
             st.warning("Please enter a topic, paste notes, or upload a PDF first.")
         else:
-            prompt_to_send = user_input if user_input.strip() else "Categorize and analyze the uploaded PDF material for BPSC Prelims."
-            with st.spinner("Fetching from trusted BPSC sources & generating response..."):
+            prompt_to_send = user_input if user_input.strip() else "Categorize and analyze the loaded PDF material for BPSC Prelims."
+            with st.spinner("Searching your eBook library & trusted BPSC sources..."):
                 result = run_bpsc_agent(
                     prompt_to_send,
                     mode,
                     subject_filter,
-                    pdf_text,
+                    uploaded_pages,
                     use_web,
                     search_scope,
                     engine_choice
@@ -102,12 +124,73 @@ with tab1:
                     "topic": prompt_to_send[:60] + ("..." if len(prompt_to_send) > 60 else ""),
                     "content": result
                 })
-                st.toast("Saved to Segregated Vault!", icon="✅")
+                st.toast("Saved to Segregated Notes Vault!", icon="✅")
 
 with tab2:
+    st.subheader("🔗 Custom Source Vault (Generate Notes Strictly from Your Chosen Sources)")
+    st.write("Add specific article URLs (from Drishti, KGS, PIB, Bihar Govt) or paste your own reference text, then select them to generate crisp BPSC notes.")
+
+    with st.expander("➕ Add a New Custom Source to Vault", expanded=True):
+        col_a, col_b = st.columns(2)
+        with col_a:
+            src_name = st.text_input("Source Title:", placeholder="e.g., Drishti Bihar Current Affairs Dec / KGS History Notes")
+        with col_b:
+            src_type = st.selectbox("Source Type:", ["Website Link (URL)", "Pasted Text / Notes"])
+
+        src_value = st.text_area(
+            "Paste Website URL or Raw Text:",
+            placeholder="https://... OR paste copied notes/article text here",
+            height=90
+        )
+        if st.button("Save Source to Vault"):
+            if src_name.strip() and src_value.strip():
+                st.session_state.custom_sources.append({
+                    "name": src_name.strip(),
+                    "type": src_type,
+                    "value": src_value.strip()
+                })
+                st.success(f"Added '{src_name}' to your Custom Source Vault!")
+            else:
+                st.warning("Please enter both a Source Title and URL/Text.")
+
+    st.divider()
+    st.markdown("### Select Sources to Generate Notes From:")
+    selected_sources = []
+    for i, src in enumerate(st.session_state.custom_sources):
+        if st.checkbox(f"📌 **{src['name']}** ({src['type']})", value=True, key=f"src_chk_{i}"):
+            selected_sources.append(src)
+
+    custom_topic = st.text_input(
+        "Specific Focus Topic from these sources (Optional):",
+        placeholder="Leave blank to summarize everything in the selected sources, or type e.g. 'Bihar Industrial Policy'"
+    )
+
+    if st.button("⚡ Generate BPSC Notes from Selected Sources", type="primary"):
+        if not selected_sources:
+            st.warning("Please select at least one source checkbox above.")
+        else:
+            with st.spinner("Reading your selected sources & building BPSC notes..."):
+                notes_output = generate_notes_from_custom_sources(
+                    selected_sources,
+                    custom_topic,
+                    subject_filter,
+                    engine_choice
+                )
+                st.markdown(notes_output)
+
+                st.session_state.study_vault.append({
+                    "time": datetime.datetime.now().strftime("%d %b, %I:%M %p"),
+                    "subject": subject_filter,
+                    "mode": "Custom Source Notes",
+                    "topic": custom_topic if custom_topic.strip() else selected_sources[0]["name"],
+                    "content": notes_output
+                })
+                st.toast("Custom Notes saved to Segregated Notes Vault!", icon="✅")
+
+with tab3:
     st.subheader("🗂️ Your Categorized Study Material & Saved Outputs")
     if not st.session_state.study_vault:
-        st.info("No saved notes yet. Run any query, MCQ set, or categorization in the first tab to store it here!")
+        st.info("No saved notes yet. Run any query or generate notes from your Custom Source Vault to store them here!")
     else:
         filter_view = st.selectbox(
             "Filter Vault by Subject:",
@@ -118,7 +201,7 @@ with tab2:
                 with st.expander(f"📌 [{item['mode']}] {item['subject']} — {item['topic']} ({item['time']})"):
                     st.markdown(item["content"])
 
-with tab3:
+with tab4:
     st.subheader("⏰ Set Mobile Study & Follow-Up Alarm")
     st.write("Schedule your revision session and download a 1-tap alarm reminder directly to your phone's Calendar.")
 
@@ -143,6 +226,7 @@ with tab3:
         st.caption("Tap this button on your phone and open the downloaded file to set a ringing notification in Google Calendar / Apple Calendar 5 minutes before your study session.")
     else:
         st.info("Enter a topic above to generate your mobile study alarm.")
+
 
 
 
