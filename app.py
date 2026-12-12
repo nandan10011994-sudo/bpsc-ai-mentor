@@ -29,14 +29,25 @@ with st.sidebar:
     )
 
     st.divider()
-    st.header("2. BPSC Syllabus Filter")
+    st.header("2. AI Power / Speed Mode")
+    engine_choice = st.selectbox(
+        "Select AI Engine:",
+        [
+            "Auto (Smart Routing)",
+            "Pro — Deep Analysis (Hydrogen/Carbon)",
+            "Flash — Super Fast (Neon)"
+        ]
+    )
+
+    st.divider()
+    st.header("3. BPSC Syllabus Filter")
     subject_filter = st.selectbox(
         "Target Subject (Optional):",
         ["Auto-Detect Subject"] + BPSC_SYLLABUS_CATEGORIES
     )
 
     st.divider()
-    st.header("3. Upload Notes / PYQ PDFs")
+    st.header("4. Upload Notes / PYQ PDFs")
     uploaded_pdfs = st.file_uploader(
         "Upload Bihar GK, Economic Survey, or PYQ PDFs",
         type=["pdf"],
@@ -65,10 +76,9 @@ with tab1:
         else:
             prompt_to_send = user_input if user_input.strip() else "Categorize and analyze the uploaded PDF material for BPSC Prelims."
             with st.spinner("Generating BPSC exam-focused response..."):
-                result = run_bpsc_agent(prompt_to_send, mode, subject_filter, pdf_text, use_web)
+                result = run_bpsc_agent(prompt_to_send, mode, subject_filter, pdf_text, use_web, engine_choice)
                 st.markdown(result)
 
-                # Automatically save every response to your Segregated Vault
                 st.session_state.study_vault.append({
                     "time": datetime.datetime.now().strftime("%d %b, %I:%M %p"),
                     "subject": subject_filter,
@@ -117,4 +127,5 @@ with tab3:
         st.caption("Tap this button on your phone and open the downloaded file to set a ringing notification in Google Calendar / Apple Calendar 5 minutes before your study session.")
     else:
         st.info("Enter a topic above to generate your mobile study alarm.")
+
 
