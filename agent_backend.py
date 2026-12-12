@@ -143,15 +143,24 @@ def call_gemini(system_prompt, user_prompt, engine_choice="Auto (Smart Routing)"
     st.error(f"Gemini API Error: {last_error}")
     st.stop()
 
-def generate_notes_from_custom_sources(selected_sources, target_topic, subject_filter, engine_choice):
+def get_language_instruction(language):
+    if "Hindi (हिन्दी)" in language:
+        return "STRICT LANGUAGE RULE: Write the entire response, headings, notes, and MCQs in clear, standard Devanagari Hindi (हिन्दी) used in BPSC exams."
+    elif "Bilingual" in language:
+        return "STRICT LANGUAGE RULE: Write the response in Bilingual format (Hindi + English together), just like the official BPSC question paper."
+    return "STRICT LANGUAGE RULE: Write the entire response in clear, crisp English."
+
+def generate_notes_from_custom_sources(selected_sources, target_topic, subject_filter, engine_choice, language="English"):
     compiled = ""
     for src in selected_sources:
         if src["type"] == "Website Link (URL)":
             compiled += fetch_custom_url_text(src["value"])
         else:
             compiled += f"\n--- SAVED SOURCE: {src['name']} ---\n{src['value']}\n"
+    lang_rule = get_language_instruction(language)
     sys_prompt = (
         f"You are a BPSC CCE Teacher and Note-Maker. Generate notes ONLY from the Custom Sources below.\n"
+        f"{lang_rule}\n"
         f"Subject: {subject_filter}\n"
         f"Format: 1. Syllabus & Priority, 2. Crisp Bullet Notes (bold dates/districts/schemes), "
         f"3. Prelims Trap Alert, 4. 3 Practice MCQs with Answer Key.\n\n[SOURCES]\n{compiled}"
@@ -159,7 +168,7 @@ def generate_notes_from_custom_sources(selected_sources, target_topic, subject_f
     prompt = f"Generate BPSC CCE Prelims notes on: {target_topic}" if target_topic.strip() else "Generate BPSC CCE Prelims notes from all selected sources."
     return call_gemini(sys_prompt, prompt, engine_choice)
 
-def run_bpsc_agent(user_prompt, mode, subject_filter, uploaded_pages=None, use_web=True, search_scope="Combined (Govt Portals + Top BPSC Institutes)", engine_choice="Auto (Smart Routing)"):
+def run_bpsc_agent(user_prompt, mode, subject_filter, uploaded_pages=None, use_web=True, search_scope="Combined (Govt Portals + Top BPSC Institutes)", engine_choice="Auto (Smart Routing)", language="English"):
     all_pages = index_permanent_library() + (uploaded_pages or [])
     book_ctx = search_relevant_pages(user_prompt, all_pages, top_k=8)
     web_ctx = targeted_bpsc_search(user_prompt, search_scope) if use_web else "Web search off."
@@ -178,28 +187,14 @@ def run_bpsc_agent(user_prompt, mode, subject_filter, uploaded_pages=None, use_w
     cats = ", ".join(BPSC_SYLLABUS_CATEGORIES)
     default_task = f"Segregate strictly per BPSC Prelims Syllabus: 1. Syllabus Tag ({cats}), 2. Prelims ROI (High/Med/Low), 3. Micro-Notes, 4. 3 Flashcards, 5. Spaced-Repetition Plan (Day 1, 3, 7)."
     task_instruction = tasks.get(mode, default_task)
+    lang_rule = get_language_instruction(language)
 
     sys_prompt = (
         f"You are a veteran BPSC CCE Prelims Teacher. Subject: {subject_filter}.\n"
+        f"{lang_rule}\n"
         f"STRICT RULE: No generic essays. Use ONLY the eBooks/PDFs and targeted sources below. Cite page numbers or URLs.\n\n"
         f"[TASK]\n{task_instruction}\n\n"
         f"[eBOOK & PDF LIBRARY]\n{book_ctx if book_ctx else 'No PDFs in bpsc_notes/ yet.'}\n\n"
-        f"[TARGETED SEARCH ({search_scope})]\n{web_ctx}"
-    )
-    return call_gemini(sys_prompt, user_prompt, engine)
-
-def create_study_alarm_ics(topic, subject, study_date, study_time, duration_mins=45):
-    start_dt = datetime.combine(study_date, study_time)
-    end_dt = start_dt + timedelta(minutes=duration_mins)
-    fmt = "%Y%m%dT%H%M%S"
-    ics = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//BPSC Mentor//EN\nBEGIN:VEVENT\n"
-    ics += f"SUMMARY:BPSC Study: {topic} ({subject})\n"
-    ics += f"DTSTART:{start_dt.strftime(fmt)}\n"
-    ics += f"DTEND:{end_dt.strftime(fmt)}\n"
-    ics += f"DESCRIPTION:Scheduled BPSC CCE Prelims revision for {topic}.\n"
-    ics += "BEGIN:VALARM\nTRIGGER:-PT5M\nACTION:DISPLAY\n"
-    ics += f"DESCRIPTION:BPSC Study Alarm: {topic} starts in 5 minutes!\n"
-
 
 
 
