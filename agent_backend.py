@@ -8,9 +8,9 @@ from pypdf import PdfReader
 def get_ai_client():
     api_key = st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        st.error("GEMINI_API_KEY not found! Please add it in Streamlit Cloud Settings -> Secrets.")
+        st.error("GEMINI_API_KEY not found! Add it in Manage App -> Settings -> Secrets.")
         st.stop()
-    return genai.Client(api_key=api_key)
+    return genai.Client(api_key=api_key.strip())
 
 def extract_text_from_pdfs(uploaded_files) -> str:
     combined_text = ""
@@ -70,12 +70,21 @@ def run_bpsc_agent(user_prompt: str, mode: str, pdf_context: str = "") -> str:
     {web_context}
     """
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=0.3
-        )
-    )
-    return response.text
+    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0.3
+                )
+            )
+            return response.text
+        except Exception as e:
+            last_error = str(e)
+            continue
+
+    st.error(f"Gemini API Error: {last_error}")
+    st.info("Tip: Check that your GEMINI_API_KEY in Streamlit Secrets starts with 'AIzaSy' and has no extra characters.")
+    st.stop()
